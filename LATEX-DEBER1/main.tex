@@ -1,0 +1,384 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\documentclass[letterpaper, 10 pt, conference]{ieeeconf} 
+
+\IEEEoverridecommandlockouts                          
+\overrideIEEEmargins
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+
+% Configuration for Java code snippets
+\definecolor{codegreen}{rgb}{0,0.6,0}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\lstdefinestyle{javaStyle}{
+    language=Java,
+    commentstyle=\color{codegreen},
+    keywordstyle=\color{blue},
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{codepurple},
+    basicstyle=\ttfamily\footnotesize,
+    breaklines=true,
+    captionpos=b,
+    showstringspaces=false,
+    frame=single
+}
+\lstset{style=javaStyle}
+
+\title{\LARGE \bf
+Research and Design Exercises on Spring Boot: IoC, Exception Handling, and HTTP Interceptors
+}
+
+\author{Name: Joseph Andres Franco Villagomez
+\thanks{*Research and practical development work.}%
+\thanks{$^{1}$IT Engineering Student, sixth semester.}%
+}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+\pagestyle{empty}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{abstract}
+This document details the research and practical application of three fundamental pillars in Spring Boot development: Inversion of Control (IoC), exception handling, and the use of HTTP interceptors. Theoretical concepts backed by technical literature are presented, and their implementation is demonstrated through a discount calculation system.
+\end{abstract}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{INTRODUCTION}
+The development of robust and scalable enterprise applications requires the use of design patterns and architectures that facilitate code maintenance. Spring Boot has positioned itself as one of the most widely used frameworks in the Java ecosystem for this purpose. This document presents a structured analysis and practical application of three essential concepts: Inversion of Control (IoC) for dependency management, centralized exception handling to ensure consistent responses, and the implementation of HTTP interceptors for monitoring and access control. Through the construction of a discount management REST API, it will be demonstrated how these tools allow the creation of highly decoupled, auditable, and professional software.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{INVERSION OF CONTROL (IOC)}
+
+\subsection{Concept of Inversion of Control (IoC)}
+Inversion of Control (IoC) is a fundamental principle where, instead of determining when and how to call our code, we let a framework do it for us \cite{b1}. For complex applications, this principle is materialized through dependency injection, making the code simpler, more decoupled, and easier to test.
+
+\subsection{How Spring Manages Dependencies}
+To understand dependency management in Spring, we must view the framework as a \textit{Bean Container} that handles all the configuration \cite{b2}. Its key points are:
+\begin{itemize}
+    \item \textbf{The Dependency Graph:} Upon startup, Spring scans components and builds a map. If the Controller needs the Service, Spring detects this order and decides the creation hierarchy automatically.
+    \item \textbf{The ApplicationContext:} It is the high-level container responsible for instantiation (object creation), configuration (reading annotations), and assembly or \textit{wiring} (connecting objects in memory).
+    \item \textbf{Lifecycle (Scopes):} By default, it uses \textit{Singleton}, managing a single instance of each object for the entire application, which saves memory.
+    \item \textbf{Location (Component Scanning):} It searches for classes marked with \texttt{@Component}, \texttt{@Service}, or \texttt{@Repository}.
+\end{itemize}
+
+\subsection{Injection Types and Practical Examples}
+The IoC container supplies the necessary objects through three main forms \cite{b3}:
+
+\subsubsection{Constructor Injection}
+This is the preferred method. It guarantees the immutability of dependencies. In the following practical example of the discount system, it is observed how the controller receives the \texttt{DescuentoService} interface:
+
+\begin{lstlisting}[caption={Constructor Injection in ProductoController}]
+@RestController
+@RequestMapping("/api/productos")
+public class ProductoController {
+    private final DescuentoService descuentoService;
+
+    // The constructor receives the dependency
+    public ProductoController(DescuentoService descuentoService) {
+        this.descuentoService = descuentoService;
+    }
+}
+\end{lstlisting}
+
+\subsubsection{Setter Injection}
+The Spring container calls "setter" type methods after invoking a no-argument constructor to instantiate the bean. The \texttt{@Autowired} annotation is used on the method.
+
+\subsubsection{Field Injection}
+Dependencies are injected directly into the class fields (attributes) using \texttt{@Autowired}.
+
+\subsection{Designing Practical Examples of Decoupling through IoC}
+To demonstrate decoupling in practice, the discount system was designed using interfaces. The Dependency Inversion Principle dictates that high-level modules should not depend on low-level modules, but on abstractions.
+
+Below is how this was achieved in the source code:
+
+\textbf{1. The Abstraction (Interface):} A generic contract is defined that any type of discount must fulfill, regardless of its internal logic.
+
+\begin{lstlisting}[caption={DescuentoService Interface}]
+package com.example.descuento;
+
+public interface DescuentoService {
+    double aplicarDescuento(double precio);
+}
+\end{lstlisting}
+
+\textbf{2. The Concrete Implementation:} A specific class is created that implements the interface. The \texttt{@Service} annotation tells the Spring container to register this class in its ApplicationContext.
+
+\begin{lstlisting}[caption={Business Logic Implementation (DescuentoVerano)}]
+package com.example.descuento;
+
+import org.springframework.stereotype.Service;
+
+@Service
+public class DescuentoVerano implements DescuentoService {
+    @Override
+    public double aplicarDescuento(double precio) { 
+        return precio * 0.90; 
+    }
+}
+\end{lstlisting}
+
+\textbf{3. The Decoupled Controller:} The controller requests the interface (\texttt{DescuentoService}) in its constructor, not the concrete class. This allows that, if in the future a change to a different logic is required (e.g., \texttt{DescuentoInvierno}), the controller code remains intact. Spring injects the correct dependency automatically at runtime.
+
+\begin{lstlisting}[caption={Interface Injection in ProductoController}]
+package com.example.descuento;
+
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+
+@RestController
+@RequestMapping("/api/productos")
+public class ProductoController {
+    
+    // The controller depends on the abstraction, not DescuentoVerano
+    private final DescuentoService descuentoService;
+
+    public ProductoController(DescuentoService descuentoService) {
+        this.descuentoService = descuentoService;
+    }
+
+    @GetMapping("/precio/{valor}")
+    public String obtenerPrecio(@PathVariable double valor){
+        double resultado = descuentoService.aplicarDescuento(valor);
+        return "The final price with the discount is: " + resultado;
+    }
+}
+\end{lstlisting}
+
+\begin{table}[h]
+\caption{Comparison of Injection Types}
+\label{tab:inyeccion}
+\begin{center}
+\begin{tabular}{p{2cm} p{2cm} p{3cm}}
+\toprule
+\textbf{Type} & \textbf{Recommendation} & \textbf{Ideal Use} \\
+\midrule
+Constructor & High & Mandatory dependencies and immutability. \\
+Setter & Medium & Optional dependencies or dynamic configurations. \\
+Field & Low & Rapid prototyping or simple configuration classes. \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{EXCEPTION HANDLING}
+
+\subsection{Strategies in Spring Boot}
+Exception handling allows separating business logic from error control \cite{b4}. The main strategies are:
+\begin{itemize}
+    \item \textbf{ResponseStatusException:} Quick to implement, but does not allow custom JSON response formats and duplicates code.
+    \item \textbf{Local Management (@ExceptionHandler):} Captures errors only within the controller where it is defined.
+    \item \textbf{Global Management (@ControllerAdvice):} Recommended strategy that acts as a global interceptor.
+\end{itemize}
+
+\subsection{Implementation of @ControllerAdvice and @ExceptionHandler}
+To put the global error handling strategy into practice, the system architecture was divided into three key components: the creation of a custom exception, validation in the business logic, and the global handler.
+
+\textbf{1. Custom Exception Creation:} 
+A class was created that inherits from \texttt{RuntimeException}, which allows the error to propagate through the system without the need for strict method signatures, until the global handler intercepts it.
+
+\begin{lstlisting}[caption={PrecioInvalidoException Class}]
+package com.example.descuento;
+
+// Inherits from RuntimeException to allow error propagation
+public class PrecioInvalidoException extends RuntimeException {
+    
+    // Constructor that receives the error message
+    public PrecioInvalidoException(String mensaje) {
+        super(mensaje); // Passes the message to the parent class
+    }
+}
+\end{lstlisting}
+
+\textbf{2. Throwing the Exception in Business Logic:}
+In the service layer (\texttt{DescuentoVerano}), business rules are applied. If the entered price is less than or equal to zero, the normal flow is interrupted using the \texttt{throw} keyword to launch the custom exception.
+
+\begin{lstlisting}[caption={Data Validation in DescuentoVerano}]
+package com.example.descuento;
+
+import org.springframework.stereotype.Service;
+
+@Service
+public class DescuentoVerano implements DescuentoService {
+    
+    @Override
+    public double aplicarDescuento(double precio) {
+        if (precio <= 0) {
+            // Checks if the price is invalid and throws the exception manually
+            throw new PrecioInvalidoException("The price: " + precio + ", is invalid. It must be greater than 0");
+        }
+        return precio * 0.90;
+    }
+}
+\end{lstlisting}
+
+\textbf{3. Global Capture with @ControllerAdvice:}
+Finally, \texttt{@ControllerAdvice} is used to tell Spring that this class will handle errors for all controllers. Within it, the \texttt{@ExceptionHandler} annotation specifically listens for when a \texttt{PrecioInvalidoException} occurs and returns a \texttt{ResponseEntity} object with the structured message and the \texttt{400 BAD\_REQUEST} status code.
+
+\begin{lstlisting}[caption={Global Error Handler GlobalExceptionHandler}]
+package com.example.descuento;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ControllerAdvice;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+
+@ControllerAdvice // Indicates that this class centralizes error configuration
+public class GlobalExceptionHandler {
+
+    @ExceptionHandler(PrecioInvalidoException.class) // Specifies the type of error to catch
+    public ResponseEntity<String> manejarPrecioInvalido(PrecioInvalidoException ex) {
+        
+        // Sends a structured HTTP response with the extracted message
+        return new ResponseEntity<>(ex.getMessage(), HttpStatus.BAD_REQUEST);
+    }
+}
+\end{lstlisting}
+
+\subsection{Local vs. Global Exceptions}
+The difference lies in scope and reusability. While local handling (\texttt{@ExceptionHandler} in a \texttt{@RestController}) creates duplication if the error occurs in multiple routes, global handling (\texttt{@ControllerAdvice}) centralizes the logic, ensuring that the client receives the same error format regardless of the route consulted.
+
+\begin{table}[h]
+\caption{Local vs. Global Management}
+\label{tab:excepciones}
+\begin{center}
+\begin{tabular}{p{2cm} p{2.5cm} p{2.5cm}}
+\toprule
+\textbf{Attribute} & \textbf{Local} & \textbf{Global} \\
+\midrule
+Location & Inside Controller & Independent Class \\
+Scope & Single Controller & Entire Application \\
+Maintenance & Difficult (scattered) & Easy (centralized) \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Implementation and Designed HTTP Responses}
+The \texttt{GlobalExceptionHandler} class was implemented to capture the custom \texttt{PrecioInvalidoException} and assign appropriate HTTP codes:
+
+\begin{itemize}
+    \item \textbf{400 Bad Request:} For formatting or validation errors.
+    \item \textbf{500 Internal Server Error:} For general server failures.
+\end{itemize}
+
+\begin{lstlisting}[caption={Implementation of Global Exception Handling}]
+@ControllerAdvice
+public class GlobalExceptionHandler {
+
+    @ExceptionHandler(PrecioInvalidoException.class)
+    public ResponseEntity<String> manejarPrecioInvalido(PrecioInvalidoException ex){
+        return new ResponseEntity<>(ex.getMessage(), HttpStatus.BAD_REQUEST);
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<String> manejarErrorDeTipo(MethodArgumentTypeMismatchException ex){
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body("DESIGN 400 - FORMAT ERROR: The value '"+ex.getMessage()+"' must be a number.");
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<String> manejarErroresGenerales(Exception ex){
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body("DESIGN 500 - INTERNAL ERROR: Something went wrong.");
+    }
+}
+\end{lstlisting}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{HTTP INTERCEPTORS}
+
+\subsection{Concept and Purpose}
+An interceptor is a Spring MVC component that functions as a \textit{specialized filter} located between the client and the controller \cite{b5}. Its main purpose is the management of cross-cutting concerns, avoiding duplicated code by centralizing functions such as security and auditing.
+
+\subsection{HandlerInterceptor Interface Implementation}
+The \texttt{HandlerInterceptor} interface was implemented using three key methods:
+
+\begin{lstlisting}[caption={Interceptor Implementation for Time Measurement}]
+@Component
+public class TiempoEjecucionInterceptor implements HandlerInterceptor {
+
+    @Override
+    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
+        System.out.println("--- INTERCEPTOR: preHandle ---");
+        long startTime = System.currentTimeMillis();
+        request.setAttribute("startTime", startTime);
+        return true; 
+    }
+
+    @Override
+    public void postHandle(HttpServletRequest request, HttpServletResponse response, Object handler, ModelAndView modelAndView) throws Exception {
+        System.out.println("--- INTERCEPTOR: postHandle ---");
+    }
+
+    @Override
+    public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) throws Exception {
+        long startTime = (long) request.getAttribute("startTime");
+        long duration = System.currentTimeMillis() - startTime;
+        System.out.println("URI ACCESSED: " + request.getRequestURI());
+        System.out.println("Total response time: " + duration + "ms");
+    }
+}
+\end{lstlisting}
+
+\subsection{Registration in Spring Configuration}
+For the interceptor to work, it must be injected and registered in a configuration class:
+
+\begin{lstlisting}[caption={Interceptor Registration in WebConfig}]
+@Configuration
+public class WebConfig implements WebMvcConfigurer {
+    private final TiempoEjecucionInterceptor interceptor;
+
+    public WebConfig(TiempoEjecucionInterceptor interceptor) {
+        this.interceptor = interceptor;
+    }
+
+    @Override
+    public void addInterceptors(InterceptorRegistry registry){
+        registry.addInterceptor(interceptor).addPathPatterns("/api/**");
+    }
+}
+\end{lstlisting}
+
+\subsection{Design of Use Cases}
+Through the implemented and conceptualized interceptor, three use cases were designed:
+\begin{enumerate}
+    \item \textbf{Performance Measurement:} Upon request entry, a timestamp is saved in \texttt{preHandle}. In \texttt{afterCompletion}, the difference is calculated to identify bottlenecks.
+    \item \textbf{Logging:} The system automatically extracts metadata (such as the URI) and sends it to the console for traceability.
+    \item \textbf{Authentication:} The design contemplates that in \texttt{preHandle}, security headers are validated. If the user is not authenticated, the flow is interrupted before processing the discount.
+\end{enumerate}
+
+\begin{figure}[thpb]
+      \centering
+      \includegraphics[width=\linewidth]{Diagrama en blanco.png}
+      \caption{Use Case Diagram for the Discount API.}
+      \label{fig:casos_uso}
+\end{figure}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{CONCLUSIONS}
+The implementation of Inversion of Control (IoC) through dependency injection proves to be an essential practice for achieving decoupled, modular, and highly testable code. Furthermore, global exception handling using \texttt{@ControllerAdvice} not only simplifies controller structure but also ensures that API clients receive consistent HTTP responses. Finally, HTTP interceptors provide a powerful middleware layer to manage cross-cutting concerns such as auditing and performance measurement without interfering with the core logic. Together, mastering these tools enables the design of robust and professional architectures in Spring Boot.
+
+\addtolength{\textheight}{-12cm}
+
+\begin{thebibliography}{99}
+
+\bibitem{b1} E. Wilson, ``What is inversion of control (IoC)? (definition, benefits),'' Built In, Dec. 2025. [Online]. Available: https://builtin.com/articles/inversion-of-control
+\bibitem{b2} L. Vogel, ``Dependency injection with the spring framework - tutorial,'' Vogella GmbH. [Online]. Available: https://www.vogella.com/tutorials/SpringDependencyInjection/article.html
+\bibitem{b3} A. Arendsen, ``Setter injection versus constructor injection and the use of @Required,'' Spring.io. [Online]. Available: https://spring.io/blog/2007/07/11/setter-injection-versus-constructor-injection
+\bibitem{b4} I. Tonyloi-SWE, ``Exception handling in spring boot,'' DEV Community, Jul. 2024. [Online]. Available: https://dev.to/isaactony/exception-handling-in-spring-boot-2lgd
+\bibitem{b5} U. C. Gorai, ``Spring Boot Request Interceptors: Middleware for your controllers,'' Medium, Dec. 2024. [Online]. Available: https://medium.com/@ucgorai/spring-boot-request-interceptors-middleware-for-your-controllers-564f614eb5c8
+
+\end{thebibliography}
+
+\end{document}
